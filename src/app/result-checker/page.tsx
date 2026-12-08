@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { PublicLayout } from '@/components/PublicLayout';
 import { schoolConfig } from '../../../config/school.config';
+import { aggregateStudentScores } from '@/lib/grading';
 import { FileText, Download, Printer, UserCheck, Key, ShieldAlert, ArrowLeft, RefreshCw } from 'lucide-react';
 
 interface ResultRow {
@@ -111,8 +112,7 @@ export default function ResultChecker() {
   };
 
   // Aggregates
-  const totalScore = reportData?.results.reduce((acc, curr) => acc + curr.totalScore, 0) || 0;
-  const averageScore = reportData?.results.length ? (totalScore / reportData.results.length).toFixed(2) : '0';
+  const { totalAggregate: totalScore, average: averageScore } = aggregateStudentScores(reportData?.results || []);
 
   return (
     <PublicLayout>
@@ -233,7 +233,21 @@ export default function ResultChecker() {
             </div>
 
             {/* Printable Report Card Grid */}
-            <div className="p-8 sm:p-12 rounded-3xl bg-card-custom border border-border-custom shadow-xl space-y-8 print:border-0 print:shadow-none print:p-0 print:bg-white print:text-black">
+            <div className="relative overflow-hidden p-8 sm:p-12 rounded-3xl bg-card-custom border border-border-custom shadow-xl print:border-0 print:shadow-none print:p-0 print:bg-white print:text-black">
+              {/* Centered School Logo Watermark */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none select-none absolute inset-0 flex items-center justify-center z-0"
+              >
+                <img
+                  src={schoolConfig.logoUrl || '/images/logo.png'}
+                  alt=""
+                  className="w-64 h-64 sm:w-80 sm:h-80 object-contain opacity-[0.08] print:opacity-[0.09]"
+                  style={{ printColorAdjust: 'exact', WebkitPrintColorAdjust: 'exact' }}
+                />
+              </div>
+
+              <div className="relative z-10 space-y-8">
               {/* BRAND HEADER */}
               <div className="flex items-center justify-between border-b-2 border-secondary pb-6">
                 <div className="flex items-center space-x-4">
@@ -356,6 +370,7 @@ export default function ResultChecker() {
               <div className="text-[10px] text-slate-400 text-center border-t border-border-custom pt-6 flex flex-col sm:flex-row items-center justify-between gap-2">
                 <span>Checked by parent/guardian: {formData.visitorName}</span>
                 <span>Token verification quota count: {reportData.usageCount} of {reportData.maxUsage} uses</span>
+              </div>
               </div>
             </div>
           </div>

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireAuth, logAuditEvent } from '@/lib/auth';
+import { calculateGradeAndRemark } from '@/lib/grading';
 
 // 1. GET: Fetch results list
 export async function GET(request: Request) {
@@ -79,27 +80,7 @@ export async function POST(request: Request) {
     }
 
     const total = ca + exam;
-    
-    // Grading system
-    let grade = 'F';
-    let remark = 'Fail';
-
-    if (total >= 70) {
-      grade = 'A';
-      remark = 'Excellent';
-    } else if (total >= 60) {
-      grade = 'B';
-      remark = 'Very Good';
-    } else if (total >= 50) {
-      grade = 'C';
-      remark = 'Good';
-    } else if (total >= 45) {
-      grade = 'D';
-      remark = 'Fair';
-    } else if (total >= 40) {
-      grade = 'E';
-      remark = 'Pass';
-    }
+    const { grade, remark } = calculateGradeAndRemark(total);
 
     // Upsert Result
     const result = await db.result.upsert({

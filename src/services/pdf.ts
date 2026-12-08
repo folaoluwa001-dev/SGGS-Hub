@@ -2,6 +2,7 @@ import PDFDocument from 'pdfkit';
 import path from 'path';
 import fs from 'fs';
 import { schoolConfig } from '../../config/school.config';
+import { aggregateStudentScores, calculateGradeAndRemark } from '../lib/grading';
 
 interface StudentInfo {
   id: string;
@@ -40,7 +41,12 @@ interface PaymentInfo {
 /**
  * Generates a beautiful Report Card PDF using PDFKit
  */
-export function generateReportCardPDF(student: StudentInfo, results: ResultItem[], attendance: string = "95%"): Promise<Buffer> {
+export function generateReportCardPDF(
+  student: StudentInfo,
+  results: ResultItem[],
+  attendance: string = 'Not Recorded',
+  nextTermDate: string = 'To be announced'
+): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     try {
       const doc = new PDFDocument({ margin: 40, size: 'A4' });
@@ -133,8 +139,6 @@ export function generateReportCardPDF(student: StudentInfo, results: ResultItem[
 
       // --- RESULTS TABLE BODY ---
       let currentY = tableTop + 20;
-      let totalAggregate = 0;
-      let subjectCount = 0;
 
       results.forEach((row, i) => {
         // Striped background rows
@@ -142,28 +146,33 @@ export function generateReportCardPDF(student: StudentInfo, results: ResultItem[
           doc.rect(40, currentY, 515, 20).fillColor('#f8fafc').fill();
         }
 
+        const ca = row.caScore ?? 0;
+        const exam = row.examScore ?? 0;
+        const total = row.totalScore ?? (ca + exam);
+        const computed = calculateGradeAndRemark(total);
+        const grade = row.grade || computed.grade;
+        const remark = row.remark || computed.remark;
+
         doc.fillColor('#334155').fontSize(8.5).font('Helvetica');
         doc.text(row.subjectName, 50, currentY + 6, { width: 180 });
-        doc.text(row.caScore.toString(), 240, currentY + 6, { width: 50, align: 'center' });
-        doc.text(row.examScore.toString(), 300, currentY + 6, { width: 60, align: 'center' });
-        doc.text(row.totalScore.toString(), 370, currentY + 6, { width: 70, align: 'center' });
+        doc.text(ca.toString(), 240, currentY + 6, { width: 50, align: 'center' });
+        doc.text(exam.toString(), 300, currentY + 6, { width: 60, align: 'center' });
+        doc.text(total.toString(), 370, currentY + 6, { width: 70, align: 'center' });
 
         // Highlight failing grades in red
-        const isFail = row.grade === 'F';
+        const isFail = grade === 'F';
         if (isFail) {
           doc.fillColor(schoolConfig.schoolColors.danger).font('Helvetica-Bold');
         } else {
           doc.fillColor('#0f172a').font('Helvetica');
         }
 
-        doc.text(row.grade, 450, currentY + 6, { width: 45, align: 'center' });
-        doc.text(row.remark, 500, currentY + 6, { width: 55, align: 'center' });
+        doc.text(grade, 450, currentY + 6, { width: 45, align: 'center' });
+        doc.text(remark, 500, currentY + 6, { width: 55, align: 'center' });
 
         // Draw horizontal gridline
         doc.moveTo(40, currentY + 20).lineTo(555, currentY + 20).strokeColor('#e2e8f0').lineWidth(0.5).stroke();
 
-        totalAggregate += row.totalScore;
-        subjectCount++;
         currentY += 20;
       });
 
@@ -172,7 +181,7 @@ export function generateReportCardPDF(student: StudentInfo, results: ResultItem[
       doc.fillColor('#0f172a').fontSize(9).font('Helvetica-Bold');
       doc.text('SUMMARY STATISTICS', 50, currentY + 6);
 
-      const average = subjectCount > 0 ? (totalAggregate / subjectCount).toFixed(2) : '0.00';
+      const { totalAggregate, average } = aggregateStudentScores(results);
       doc.text(`Aggregate: ${totalAggregate}`, 280, currentY + 6);
       doc.text(`Average: ${average}%`, 430, currentY + 6);
       doc.moveTo(40, currentY + 20).lineTo(555, currentY + 20).strokeColor('#cbd5e1').lineWidth(1).stroke();
@@ -182,11 +191,13 @@ export function generateReportCardPDF(student: StudentInfo, results: ResultItem[
       // --- ATTENDANCE & ACADEMIC CALENDAR ---
       doc.rect(40, currentY, 515, 45).strokeColor('#e2e8f0').lineWidth(1).stroke();
       doc.fillColor('#0f172a').fontSize(9);
-      doc.font('Helvetica-Bold').text('Attendance:', 55, currentY + 12).font('Helvetica').text(`${attendance} of days school opened`, 140, currentY + 12);
+      const attendanceDisplay = !attendance || attendance === 'Not Recorded'
+        ? 'Not Recorded'
+        : `${attendance} of days school opened`;
+      doc.font('Helvetica-Bold').text('Attendance:', 55, currentY + 12).font('Helvetica').text(attendanceDisplay, 140, currentY + 12);
 
-      // Load next term from system settings
-      const nextTermDate = 'September 14, 2026';
-      doc.font('Helvetica-Bold').text('Next Term Begins:', 55, currentY + 28).font('Helvetica').text(nextTermDate, 140, currentY + 28);
+      // Load next term from system settings / term record
+      doc.font('Helvetica-Bold').text('Next Term Begins:', 55, currentY + 28).font('Helvetica').text(nextTermDate || 'To be announced', 140, currentY + 28);
 
       // Grade Guide box
       doc.rect(340, currentY + 5, 205, 35).fillColor('#f8fafc').fill();
@@ -214,6 +225,27 @@ export function generateReportCardPDF(student: StudentInfo, results: ResultItem[
 
       doc.moveTo(390, currentY).lineTo(530, currentY).strokeColor('#0f172a').lineWidth(1).stroke();
       doc.text('School Principal Signature', 405, currentY + 6);
+
+      // --- WATERMARK ---
+      if (fs.existsSync(logoPath)) {
+        try {
+          const watermarkSize = 300;
+          const wmX = (doc.page.width - watermarkSize) / 2;
+          const wmY = (doc.page.height - watermarkSize) / 2;
+          doc.save();
+          doc.opacity(0.08);
+          doc.image(logoPath, wmX, wmY, {
+            width: watermarkSize,
+            height: watermarkSize,
+            fit: [watermarkSize, watermarkSize],
+            align: 'center',
+            valign: 'center',
+          });
+          doc.restore();
+        } catch {
+          // Skip watermark if logo image cannot be rendered
+        }
+      }
 
       // Footer brand notice
       doc.fontSize(7)

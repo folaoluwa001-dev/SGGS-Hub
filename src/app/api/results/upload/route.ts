@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireAuth, logAuditEvent } from '@/lib/auth';
+import { calculateGradeAndRemark } from '@/lib/grading';
 import * as XLSX from 'xlsx';
 
 export async function POST(request: Request) {
@@ -116,25 +117,7 @@ export async function POST(request: Request) {
 
       // Compute grade and remark
       const totalScore = caScore + examScore;
-      let grade = 'F';
-      let remark = 'Fail';
-
-      if (totalScore >= 70) {
-        grade = 'A';
-        remark = 'Excellent';
-      } else if (totalScore >= 60) {
-        grade = 'B';
-        remark = 'Very Good';
-      } else if (totalScore >= 50) {
-        grade = 'C';
-        remark = 'Good';
-      } else if (totalScore >= 45) {
-        grade = 'D';
-        remark = 'Fair';
-      } else if (totalScore >= 40) {
-        grade = 'E';
-        remark = 'Pass';
-      }
+      const { grade, remark } = calculateGradeAndRemark(totalScore);
 
       if (errors.length === 0) {
         resultsToUpsert.push({

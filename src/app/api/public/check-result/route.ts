@@ -1,5 +1,9 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { prepareReportCardResults } from '@/lib/grading';
+import { formatAttendanceSummary, resolveTermResumptionDate } from '@/lib/reportCard';
+
+export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
   try {
@@ -180,6 +184,12 @@ export async function POST(request: Request) {
       },
     }) : null;
 
+    const formattedAttendance = formatAttendanceSummary(attendanceRecord);
+    const resolvedTermResumption = activeTermRecord
+      ? await resolveTermResumptionDate(activeTermRecord)
+      : { resumptionDate: null, formatted: 'To be announced' };
+    const normalizedResults = prepareReportCardResults(results);
+
     return NextResponse.json({
       success: true,
       student: {
@@ -190,16 +200,25 @@ export async function POST(request: Request) {
         class: student.class?.name || 'N/A',
         parentName: student.parentName,
       },
-      term: activeTermRecord,
+      term: activeTermRecord
+        ? {
+            ...activeTermRecord,
+            resumptionDate: resolvedTermResumption.resumptionDate,
+            resumptionDateFormatted: resolvedTermResumption.formatted,
+          }
+        : null,
       session: activeSessionRecord,
-      attendance: attendanceRecord ? {
-        daysPresent: attendanceRecord.daysPresent,
-        totalDays: attendanceRecord.totalDays,
-        percentage: attendanceRecord.percentage,
-        remark: attendanceRecord.remark,
-      } : null,
-      results: results.map((r) => ({
-        subject: r.subject.name,
+      attendance: formattedAttendance
+        ? {
+            daysPresent: formattedAttendance.daysPresent,
+            totalDays: formattedAttendance.totalDays,
+            daysAbsent: formattedAttendance.daysAbsent,
+            percentage: formattedAttendance.percentage,
+            remark: formattedAttendance.remark,
+          }
+        : null,
+      results: normalizedResults.map((r) => ({
+        subject: r.subjectName,
         caScore: r.caScore,
         examScore: r.examScore,
         totalScore: r.totalScore,

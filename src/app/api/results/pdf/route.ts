@@ -2,6 +2,10 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession } from '@/lib/auth';
 import { generateReportCardPDF } from '@/services/pdf';
+import { prepareReportCardResults } from '@/lib/grading';
+import { formatAttendanceSummary, resolveTermResumptionDate } from '@/lib/reportCard';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
@@ -158,7 +162,7 @@ export async function GET(request: Request) {
       },
     });
 
-    // 5. Fetch student's recorded attendance percentage and class for this term & session
+    // 5. Fetch student's recorded attendance and class for this term & session
     const attendanceRecord = await db.attendance.findUnique({
       where: {
         studentId_termId_sessionId: {
@@ -172,9 +176,12 @@ export async function GET(request: Request) {
       },
     });
 
-    const attendanceString = attendanceRecord
-      ? `${attendanceRecord.percentage}%`
-      : '95%';
+    const formattedAttendance = formatAttendanceSummary(attendanceRecord);
+    const attendanceString = formattedAttendance
+      ? formattedAttendance.displayText
+      : 'Not Recorded';
+
+    const { formatted: nextTermDate } = await resolveTermResumptionDate(term);
 
     // Resolve student's original class for the target session
     let studentClassName = student.class?.name || 'Class N/A';
@@ -214,17 +221,15 @@ export async function GET(request: Request) {
       parentName: student.parentName || 'Parent / Guardian',
     };
 
-    const formattedResults = results.map((r) => ({
-      subjectName: r.subject.name,
-      caScore: r.caScore,
-      examScore: r.examScore,
-      totalScore: r.totalScore,
-      grade: r.grade,
-      remark: r.remark,
-    }));
+    const formattedResults = prepareReportCardResults(results);
 
     // 6. Generate PDF buffer
-    const pdfBuffer = await generateReportCardPDF(formattedStudent, formattedResults, attendanceString);
+    const pdfBuffer = await generateReportCardPDF(
+      formattedStudent,
+      formattedResults,
+      attendanceString,
+      nextTermDate
+    );
 
     // 6. Return PDF Stream
     return new Response(new Uint8Array(pdfBuffer), {
@@ -232,6 +237,7 @@ export async function GET(request: Request) {
       headers: {
         'Content-Type': 'application/pdf',
         'Content-Disposition': `inline; filename="sggs_report_${student.id}.pdf"`,
+        'Cache-Control': 'no-store, max-age=0',
       },
     });
   } catch (error: any) {

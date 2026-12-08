@@ -2,7 +2,11 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession } from '@/lib/auth';
 import { generateReportCardPDF } from '@/services/pdf';
+import { prepareReportCardResults } from '@/lib/grading';
+import { formatAttendanceSummary, resolveTermResumptionDate } from '@/lib/reportCard';
 import JSZip from 'jszip';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
@@ -117,8 +121,15 @@ export async function GET(request: Request) {
         termId: termRecord.id,
       },
     });
-    const attendanceMap = new Map<string, number>();
-    attendanceRecords.forEach((a) => attendanceMap.set(a.studentId, a.percentage));
+    const attendanceMap = new Map<string, string>();
+    attendanceRecords.forEach((a) => {
+      const summary = formatAttendanceSummary(a);
+      if (summary) {
+        attendanceMap.set(a.studentId, summary.displayText);
+      }
+    });
+
+    const { formatted: nextTermDate } = await resolveTermResumptionDate(termRecord);
 
     // 4. Create ZIP and populate with student report cards
     const zip = new JSZip();
@@ -151,20 +162,16 @@ export async function GET(request: Request) {
         parentName: student.parentName
       };
 
-      const formattedResults = results.map(r => ({
-        subjectName: r.subject.name,
-        caScore: r.caScore,
-        examScore: r.examScore,
-        totalScore: r.totalScore,
-        grade: r.grade,
-        remark: r.remark
-      }));
+      const formattedResults = prepareReportCardResults(results);
 
-      // Generate PDF buffer using recorded attendance or fallback
-      const studentAttendanceStr = attendanceMap.has(student.id)
-        ? `${attendanceMap.get(student.id)}%`
-        : "95%";
-      const pdfBuffer = await generateReportCardPDF(formattedStudent, formattedResults, studentAttendanceStr);
+      // Generate PDF buffer using recorded attendance or 'Not Recorded'
+      const studentAttendanceStr = attendanceMap.get(student.id) ?? 'Not Recorded';
+      const pdfBuffer = await generateReportCardPDF(
+        formattedStudent,
+        formattedResults,
+        studentAttendanceStr,
+        nextTermDate
+      );
       
       // Clean student name for filename
       const cleanedStudentName = student.fullName.trim().replace(/\s+/g, '_');
@@ -193,6 +200,7 @@ export async function GET(request: Request) {
       headers: {
         'Content-Type': 'application/zip',
         'Content-Disposition': `attachment; filename="${zipFilename}"`,
+        'Cache-Control': 'no-store, max-age=0',
       },
     });
 

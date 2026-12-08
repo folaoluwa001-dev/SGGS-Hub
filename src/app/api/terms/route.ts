@@ -1,6 +1,16 @@
 import { NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import { db } from '@/lib/db';
 import { requireAuth, logAuditEvent } from '@/lib/auth';
+
+function revalidateReportCardRoutes() {
+  revalidatePath('/admin');
+  revalidatePath('/teacher');
+  revalidatePath('/result-checker');
+  revalidatePath('/api/results/pdf');
+  revalidatePath('/api/results/pdf/bulk');
+  revalidatePath('/api/public/check-result');
+}
 
 const TERM_ORDER: Record<string, number> = {
   'First Term': 1,
@@ -77,6 +87,7 @@ export async function POST(request: Request) {
 
       const allTerms = await db.term.findMany();
       allTerms.sort((a, b) => (TERM_ORDER[a.name] || 99) - (TERM_ORDER[b.name] || 99));
+      revalidateReportCardRoutes();
       return NextResponse.json({ success: true, terms: allTerms });
     }
 
@@ -88,6 +99,12 @@ export async function POST(request: Request) {
         data: { resumptionDate: parsedDate },
       });
 
+      await db.settings.upsert({
+        where: { key: `resumption_date_${term.name.toLowerCase().replace(/\s+/g, '_')}` },
+        update: { value: body.resumptionDate ? String(body.resumptionDate) : '' },
+        create: { key: `resumption_date_${term.name.toLowerCase().replace(/\s+/g, '_')}`, value: body.resumptionDate ? String(body.resumptionDate) : '' },
+      });
+
       await logAuditEvent(
         'Term Resumption Updated',
         `Admin set resumption date for '${term.name}' to ${body.resumptionDate || 'none'}`,
@@ -96,6 +113,7 @@ export async function POST(request: Request) {
         userAgent
       );
 
+      revalidateReportCardRoutes();
       return NextResponse.json(term);
     }
 
@@ -143,6 +161,7 @@ export async function POST(request: Request) {
 
     const allTerms = await db.term.findMany();
     allTerms.sort((a, b) => (TERM_ORDER[a.name] || 99) - (TERM_ORDER[b.name] || 99));
+    revalidateReportCardRoutes();
     return NextResponse.json({ success: true, activeTerm: targetTerm, terms: allTerms });
   } catch (error: any) {
     const status = error.status || 500;
