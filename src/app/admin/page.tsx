@@ -8,7 +8,7 @@ import { useTheme } from '@/components/Providers';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import {
   Users, BookOpen, Key, History, Database, LogOut, LayoutDashboard,
-  Plus, Edit, Trash2, Search, Filter, ShieldAlert, ShieldCheck, Download, RefreshCcw,
+  Plus, Edit, Trash2, Search, Filter, ShieldAlert, ShieldCheck, Download, Upload, RefreshCcw,
   Save, KeyRound, Calendar, Lock,
   PanelLeftClose, PanelLeftOpen, Menu, X, ChevronLeft, ChevronRight,
   GraduationCap, Sliders, ArrowRight, CheckCircle2, AlertTriangle, Clock, CalendarDays, Check, Sparkles, FolderArchive
@@ -38,6 +38,14 @@ export default function AdminDashboard() {
   const [subjects, setSubjects] = useState<any[]>([]);
   const [tokens, setTokens] = useState<any[]>([]);
   const [backups, setBackups] = useState<any[]>([]);
+  const [restoreReport, setRestoreReport] = useState<{
+    backupVersion: string;
+    exportedAt: string | null;
+    restoredCounts: Record<string, number>;
+    skippedTables: string[];
+    warnings: string[];
+  } | null>(null);
+  const [backupActionMsg, setBackupActionMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [terms, setTerms] = useState<any[]>([]);
 
@@ -1001,31 +1009,128 @@ export default function AdminDashboard() {
   // Backup actions
   const triggerManualBackup = async () => {
     setLoading(true);
+    setBackupActionMsg(null);
     try {
       const res = await fetch('/api/backup', { method: 'POST' });
-      if (!res.ok) throw new Error('Backup failed');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Backup failed');
+      setBackupActionMsg({ type: 'success', text: 'Manual JSON backup created successfully.' });
       fetchBackups();
     } catch (e: any) {
-      alert(e.message);
+      setBackupActionMsg({ type: 'error', text: e.message });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDownloadBackupJson = async () => {
+    setLoading(true);
+    setBackupActionMsg(null);
+    try {
+      const res = await fetch('/api/backup?download=1');
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || 'Failed to download backup JSON');
+      }
+      const blob = await res.blob();
+      const disposition = res.headers.get('content-disposition') || '';
+      const match = disposition.match(/filename="([^"]+)"/);
+      const fileName = match ? match[1] : `sggs_backup_${new Date().toISOString().slice(0, 10)}.json`;
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+
+      setBackupActionMsg({ type: 'success', text: `Downloaded structured JSON backup (${fileName}).` });
+      fetchBackups();
+    } catch (e: any) {
+      setBackupActionMsg({ type: 'error', text: e.message });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRestoreBackupFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (!file.name.toLowerCase().endsWith('.json')) {
+      setBackupActionMsg({ type: 'error', text: 'Please select a valid .json backup file.' });
+      return;
+    }
+
+    setBackupActionMsg(null);
+    setRestoreReport(null);
+
+    let parsed: any;
+    try {
+      const text = await file.text();
+      parsed = JSON.parse(text);
+    } catch {
+      setBackupActionMsg({ type: 'error', text: 'Invalid JSON file: could not parse backup contents.' });
+      return;
+    }
+
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      setBackupActionMsg({ type: 'error', text: 'Invalid backup structure: expected a JSON object.' });
+      return;
+    }
+
+    const dataObj = parsed.data && typeof parsed.data === 'object' ? parsed.data : parsed;
+    const collectionKeys = Object.keys(dataObj).filter((k) => Array.isArray(dataObj[k]));
+    if (collectionKeys.length === 0) {
+      setBackupActionMsg({ type: 'error', text: 'Invalid backup JSON: no recognizable data collections found.' });
+      return;
+    }
+
+    const confirmed = confirm(
+      `Warning: Restoring from "${file.name}" will upsert ${collectionKeys.length} collection(s) (${collectionKeys.join(', ')}) into Neon PostgreSQL. Any tables not present in this backup will remain untouched. Do you wish to proceed?`
+    );
+    if (!confirmed) return;
+
+    setLoading(true);
+    try {
+      const res = await fetch('/api/backup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'restore', payload: parsed }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Restore failed');
+      setRestoreReport(data.report || null);
+      setBackupActionMsg({ type: 'success', text: `Database restored successfully from "${file.name}".` });
+      await Promise.all([fetchBackups(), fetchStudents(), fetchClasses(), fetchSessions(), fetchTerms(), fetchSubjects()]);
+    } catch (err: any) {
+      setBackupActionMsg({ type: 'error', text: err.message });
     } finally {
       setLoading(false);
     }
   };
 
   const triggerRestore = async (fileName: string) => {
-    if (!confirm(`Warning: Restoring the system database to "${fileName}" will overwrite all current student logs, marks, and fees. Do you wish to proceed?`)) return;
+    if (!confirm(`Warning: Restoring the system database to "${fileName}" will upsert all records from that snapshot. Any newer tables not in that backup will remain untouched. Do you wish to proceed?`)) return;
     setLoading(true);
+    setBackupActionMsg(null);
+    setRestoreReport(null);
     try {
       const res = await fetch('/api/backup', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ fileName }),
       });
-      if (!res.ok) throw new Error('Restore failed');
-      alert('System database restored successfully!');
-      fetchBackups();
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Restore failed');
+      setRestoreReport(data.report || null);
+      setBackupActionMsg({ type: 'success', text: `System database restored successfully from "${fileName}".` });
+      await Promise.all([fetchBackups(), fetchStudents(), fetchClasses(), fetchSessions(), fetchTerms(), fetchSubjects()]);
     } catch (e: any) {
-      alert(e.message);
+      setBackupActionMsg({ type: 'error', text: e.message });
     } finally {
       setLoading(false);
     }
@@ -1985,18 +2090,87 @@ export default function AdminDashboard() {
           {activeTab === 'backups' && (
             <div className="space-y-6 animate-in fade-in duration-300">
               {/* Actions Header */}
-              <div className="flex items-center justify-between p-4 rounded-2xl bg-card-custom border border-border-custom">
-                <span className="text-xs text-muted-fg-custom font-semibold">Store system copies. Backups copy SQLite database file. Restoring will overwrite existing records.</span>
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-4 rounded-2xl bg-card-custom border border-border-custom">
+                <span className="text-xs text-muted-fg-custom font-semibold">
+                  Export structured JSON backups of school records or restore safely from a backup JSON file (schema-drift tolerant).
+                </span>
 
-                <button
-                  onClick={triggerManualBackup}
-                  disabled={loading}
-                  className="flex items-center space-x-2 px-5 py-2.5 rounded-xl bg-transparent border border-primary text-primary hover:bg-primary/5 dark:bg-primary dark:text-white dark:border-transparent dark:hover:bg-primary-light font-extrabold text-xs shadow-xs transition-all disabled:opacity-50"
-                >
-                  <Database className="w-4 h-4" />
-                  <span>Run Manual Backup</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    onClick={handleDownloadBackupJson}
+                    disabled={loading}
+                    className="flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-secondary text-white hover:bg-amber-600 font-extrabold text-xs shadow-xs transition-all disabled:opacity-50 cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Download Backup (JSON)</span>
+                  </button>
+
+                  <label className="flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 font-extrabold text-xs shadow-xs transition-all cursor-pointer">
+                    <Upload className="w-4 h-4" />
+                    <span>Restore Backup (JSON)</span>
+                    <input
+                      type="file"
+                      accept=".json,application/json"
+                      className="hidden"
+                      disabled={loading}
+                      onChange={handleRestoreBackupFile}
+                    />
+                  </label>
+
+                  <button
+                    onClick={triggerManualBackup}
+                    disabled={loading}
+                    className="flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-transparent border border-primary text-primary hover:bg-primary/5 dark:bg-primary dark:text-white dark:border-transparent dark:hover:bg-primary-light font-extrabold text-xs shadow-xs transition-all disabled:opacity-50 cursor-pointer"
+                  >
+                    <Database className="w-4 h-4" />
+                    <span>Run Manual Backup</span>
+                  </button>
+                </div>
               </div>
+
+              {backupActionMsg && (
+                <div className={`p-4 rounded-2xl text-xs font-bold flex items-center justify-between ${
+                  backupActionMsg.type === 'success'
+                    ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/25'
+                    : 'bg-danger/10 text-danger border border-danger/25'
+                }`}>
+                  <span>{backupActionMsg.text}</span>
+                  <button onClick={() => setBackupActionMsg(null)} className="p-1 hover:opacity-75">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+
+              {restoreReport && (
+                <div className="p-5 rounded-2xl bg-card-custom border border-border-custom space-y-3 text-xs">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-black text-primary dark:text-white uppercase tracking-wider">
+                      Restore Summary (v{restoreReport.backupVersion})
+                    </h4>
+                    <button onClick={() => setRestoreReport(null)} className="text-muted-fg-custom hover:text-fg-custom">
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {Object.entries(restoreReport.restoredCounts).map(([table, count]) => (
+                      <div key={table} className="p-2.5 rounded-xl bg-muted-custom/40 border border-border-custom flex items-center justify-between">
+                        <span className="font-semibold text-muted-fg-custom">{table}</span>
+                        <span className="font-black text-emerald-500">{count}</span>
+                      </div>
+                    ))}
+                  </div>
+                  {restoreReport.skippedTables.length > 0 && (
+                    <div className="text-[11px] text-amber-500 font-semibold">
+                      Skipped tables (absent in backup, left untouched): {restoreReport.skippedTables.join(', ')}
+                    </div>
+                  )}
+                  {restoreReport.warnings.length > 0 && (
+                    <div className="text-[11px] text-slate-400">
+                      Warnings ({restoreReport.warnings.length}): {restoreReport.warnings.slice(0, 5).join(' | ')}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Backups List */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
