@@ -45,6 +45,7 @@ export default function ResultChecker() {
     results: ResultRow[];
     term: TermSessionInfo;
     session: TermSessionInfo;
+    principalRemark?: string;
     attendance?: AttendanceInfo | null;
     usageCount: number;
     maxUsage: number;
@@ -355,6 +356,13 @@ export default function ResultChecker() {
               </div>
 
               {/* PRINCIPAL SIGN OFF BLOCK */}
+              {reportData.principalRemark && (
+                <div className="pt-4 border-t border-border-custom text-xs space-y-1">
+                  <span className="block font-bold text-slate-300 uppercase tracking-wider text-[10px]">Principal Comments and Remarks</span>
+                  <p className="font-medium italic text-white print:text-black truncate">{reportData.principalRemark}</p>
+                </div>
+              )}
+
               <div className="pt-10 grid grid-cols-2 gap-8 text-center text-xs">
                 <div className="space-y-4">
                   <div className="h-6 border-b border-slate-300 mx-auto max-w-[200px]" />

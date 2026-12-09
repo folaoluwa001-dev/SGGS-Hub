@@ -9,7 +9,7 @@ import {
   Users, BookOpen, FileSpreadsheet, RefreshCw, LogOut,
   Download, Upload, Save, CheckCircle2, ShieldAlert, Search, AlertCircle, Lock,
   PanelLeftClose, PanelLeftOpen, Menu, X, ChevronLeft, ChevronRight,
-  CalendarCheck, Check, Sparkles, Sliders, Calendar, GraduationCap
+  CalendarCheck, Check, Sparkles, Sliders, Calendar, GraduationCap, MessageSquareQuote, RotateCcw
 } from 'lucide-react';
 import ChangePasswordForm from '@/components/ChangePasswordForm';
 import EntranceExamCoordinator from '@/components/teacher/EntranceExamCoordinator';
@@ -20,7 +20,7 @@ export default function TeacherDashboard() {
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<'overview' | 'attendance' | 'manual' | 'sync' | 'entrance-exams' | 'settings'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'attendance' | 'remarks' | 'manual' | 'sync' | 'entrance-exams' | 'settings'>('overview');
   const [user, setUser] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -31,6 +31,21 @@ export default function TeacherDashboard() {
   const [attendanceLoading, setAttendanceLoading] = useState(false);
   const [attendanceSaving, setAttendanceSaving] = useState(false);
   const [attendanceMsg, setAttendanceMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Principal Remarks states
+  const [principalRemarks, setPrincipalRemarks] = useState<
+    Record<string, {
+      remark: string;
+      autoRemark: string;
+      isCustom: boolean;
+      average: number | null;
+      subjectCount: number;
+      attendancePercentage: number | null;
+    }>
+  >({});
+  const [remarksLoading, setRemarksLoading] = useState(false);
+  const [remarksSaving, setRemarksSaving] = useState(false);
+  const [remarksMsg, setRemarksMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Data lists
   const [students, setStudents] = useState<any[]>([]);
@@ -176,6 +191,92 @@ export default function TeacherDashboard() {
     }
   };
 
+  const fetchClassRemarks = async () => {
+    if (!selectedClassId || !selectedTermId || !selectedSessionId) return;
+    setRemarksLoading(true);
+    setRemarksMsg(null);
+    try {
+      const url = `/api/principal-remarks?classId=${selectedClassId}&termId=${selectedTermId}&sessionId=${selectedSessionId}`;
+      const res = await fetch(url);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to load principal remarks.');
+
+      const map: Record<string, {
+        remark: string;
+        autoRemark: string;
+        isCustom: boolean;
+        average: number | null;
+        subjectCount: number;
+        attendancePercentage: number | null;
+      }> = {};
+
+      if (Array.isArray(data)) {
+        data.forEach((item: any) => {
+          map[item.studentId] = {
+            remark: item.remark || item.autoRemark || '',
+            autoRemark: item.autoRemark || '',
+            isCustom: Boolean(item.isCustom),
+            average: item.average ?? null,
+            subjectCount: item.subjectCount ?? 0,
+            attendancePercentage: item.attendancePercentage ?? null,
+          };
+        });
+      }
+      setPrincipalRemarks(map);
+    } catch (err: any) {
+      setRemarksMsg({ type: 'error', text: err.message || 'Error loading principal remarks.' });
+    } finally {
+      setRemarksLoading(false);
+    }
+  };
+
+  const handleSaveRemarks = async () => {
+    if (!selectedClassId || !selectedTermId || !selectedSessionId) {
+      setRemarksMsg({ type: 'error', text: 'Please select class, session, and term.' });
+      return;
+    }
+    if (students.length === 0) {
+      setRemarksMsg({ type: 'error', text: 'No students in this class to save remarks for.' });
+      return;
+    }
+
+    setRemarksSaving(true);
+    setRemarksMsg(null);
+    try {
+      const records = students.map((s) => {
+        const entry = principalRemarks[s.id];
+        return {
+          studentId: s.id,
+          remark: entry?.remark ?? '',
+          isCustom: Boolean(entry?.isCustom),
+        };
+      });
+
+      const res = await fetch('/api/principal-remarks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: selectedSessionId,
+          termId: selectedTermId,
+          records,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to save principal remarks.');
+
+      setRemarksMsg({
+        type: 'success',
+        text: `Principal remarks saved for ${data.count} student(s) and synced to report cards.`,
+      });
+      await fetchClassRemarks();
+    } catch (err: any) {
+      setRemarksMsg({ type: 'error', text: err.message || 'Error saving principal remarks.' });
+    } finally {
+      setRemarksSaving(false);
+    }
+  };
+
   const applyDefaultTotalDaysToAll = () => {
     const parsed = parseInt(defaultTotalDays, 10);
     if (isNaN(parsed) || parsed <= 0) {
@@ -219,6 +320,8 @@ export default function TeacherDashboard() {
           fetchClassGrades(data);
         } else if (activeTab === 'attendance') {
           fetchClassAttendance(data);
+        } else if (activeTab === 'remarks') {
+          fetchClassRemarks();
         }
       }
     } catch (e) { console.error(e); }
@@ -313,6 +416,14 @@ export default function TeacherDashboard() {
   useEffect(() => {
     if (activeTab === 'attendance' && selectedClassId && selectedTermId && selectedSessionId) {
       fetchClassAttendance();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, selectedClassId, selectedTermId, selectedSessionId]);
+
+  // Fetch principal remarks when options are modified in remarks tab
+  useEffect(() => {
+    if (activeTab === 'remarks' && selectedClassId && selectedTermId && selectedSessionId) {
+      fetchClassRemarks();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, selectedClassId, selectedTermId, selectedSessionId]);
@@ -524,6 +635,18 @@ export default function TeacherDashboard() {
                 </button>
 
                 <button
+                  onClick={() => { setActiveTab('remarks'); setMobileMenuOpen(false); }}
+                  className={`flex items-center space-x-3 w-full px-4 py-3 rounded-xl text-xs font-bold transition-all ${
+                    activeTab === 'remarks'
+                      ? 'bg-secondary/15 text-secondary'
+                      : 'text-muted-fg-custom hover:bg-muted-custom hover:text-fg-custom'
+                  }`}
+                >
+                  <MessageSquareQuote className="w-4 h-4 flex-shrink-0" />
+                  <span>Principal Remarks</span>
+                </button>
+
+                <button
                   onClick={() => { setActiveTab('sync'); setMobileMenuOpen(false); }}
                   className={`flex items-center space-x-3 w-full px-4 py-3 rounded-xl text-xs font-bold transition-all ${
                     activeTab === 'sync'
@@ -653,6 +776,19 @@ export default function TeacherDashboard() {
             </button>
 
             <button
+              onClick={() => setActiveTab('remarks')}
+              title={sidebarCollapsed ? 'Principal Remarks' : undefined}
+              className={`flex items-center ${sidebarCollapsed ? 'justify-center px-2' : 'space-x-3 px-4'} w-full py-3 rounded-xl text-xs font-bold transition-all ${
+                activeTab === 'remarks'
+                  ? 'bg-secondary/15 text-secondary'
+                  : 'text-muted-fg-custom hover:bg-muted-custom hover:text-fg-custom'
+              }`}
+            >
+              <MessageSquareQuote className="w-4 h-4 flex-shrink-0" />
+              {!sidebarCollapsed && <span>Principal Remarks</span>}
+            </button>
+
+            <button
               onClick={() => setActiveTab('sync')}
               title={sidebarCollapsed ? 'Spreadsheet Grade Upload' : undefined}
               className={`flex items-center ${sidebarCollapsed ? 'justify-center px-2' : 'space-x-3 px-4'} w-full py-3 rounded-xl text-xs font-bold transition-all ${
@@ -765,6 +901,7 @@ export default function TeacherDashboard() {
             <h2 className="text-sm font-black text-primary dark:text-white uppercase hidden sm:block">
               {activeTab === 'overview' && 'Student Directory & Class Lists'}
               {activeTab === 'attendance' && 'Student Attendance Recording'}
+              {activeTab === 'remarks' && 'Principal Remarks & Report Comments'}
               {activeTab === 'sync' && 'Spreadsheet Grade Upload & Sync'}
               {activeTab === 'manual' && 'Manual Grade Book Overrides'}
               {activeTab === 'entrance-exams' && 'Entrance Exam Coordination & Questions'}
@@ -1433,6 +1570,238 @@ export default function TeacherDashboard() {
                         <>
                           <Save className="w-3.5 h-3.5" />
                           <span>Save All Attendance Records</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* PRINCIPAL REMARKS TAB */}
+          {activeTab === 'remarks' && (() => {
+            const selectedSessionRecord = sessions.find(s => s.id === selectedSessionId);
+            const selectedTermRecord = terms.find(t => t.id === selectedTermId);
+            const selectedClassRecord = classes.find(c => c.id === selectedClassId);
+
+            return (
+              <div className="space-y-6 animate-in fade-in duration-300">
+                {/* Context & Controls Bar */}
+                <div className="p-6 rounded-3xl bg-card-custom border border-border-custom shadow-xs space-y-5">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border-custom pb-4">
+                    <div className="space-y-1">
+                      <div className="flex items-center space-x-2">
+                        <MessageSquareQuote className="w-5 h-5 text-secondary" />
+                        <h3 className="text-base font-black text-primary dark:text-white uppercase tracking-wider">
+                          Principal Remarks
+                        </h3>
+                      </div>
+                      <p className="text-xs text-muted-fg-custom font-medium">
+                        Auto-generated single-sentence remarks based on each student&apos;s marksheets and attendance. Edit any remark manually or save directly.
+                      </p>
+                    </div>
+
+                    <div className="flex items-center space-x-2">
+                      <button
+                        onClick={fetchClassRemarks}
+                        disabled={remarksLoading}
+                        className="flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-muted-custom hover:bg-border-custom text-xs font-bold transition-all cursor-pointer"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${remarksLoading ? 'animate-spin' : ''}`} />
+                        <span>Refresh</span>
+                      </button>
+                      <button
+                        onClick={handleSaveRemarks}
+                        disabled={remarksSaving || students.length === 0}
+                        className="flex items-center space-x-2 px-5 py-2 rounded-xl bg-secondary text-white hover:bg-amber-600 disabled:opacity-50 font-extrabold text-xs shadow-md transition-all cursor-pointer"
+                      >
+                        {remarksSaving ? (
+                          <>
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                            <span>Saving...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Save className="w-3.5 h-3.5" />
+                            <span>Save All Remarks</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Session & Term Selectors */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <label className="text-[10px] font-black uppercase text-muted-fg-custom">Academic Session</label>
+                      <select
+                        value={selectedSessionId}
+                        onChange={(e) => setSelectedSessionId(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-bg-custom border border-border-custom text-xs font-bold focus:outline-hidden focus:ring-2 focus:ring-secondary/30"
+                      >
+                        {sessions.map(s => (
+                          <option key={s.id} value={s.id}>
+                            {s.name} {s.active ? '(Active)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-[10px] font-black uppercase text-muted-fg-custom">Academic Term</label>
+                      <select
+                        value={selectedTermId}
+                        onChange={(e) => setSelectedTermId(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-bg-custom border border-border-custom text-xs font-bold focus:outline-hidden focus:ring-2 focus:ring-secondary/30"
+                      >
+                        {terms.map(t => (
+                          <option key={t.id} value={t.id}>
+                            {t.name} {t.active ? '(Active)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {remarksMsg && (
+                    <div className={`p-3.5 rounded-xl text-xs font-bold flex items-center space-x-2 ${
+                      remarksMsg.type === 'success'
+                        ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
+                        : 'bg-danger/10 text-danger border border-danger/20'
+                    }`}>
+                      {remarksMsg.type === 'success' ? <CheckCircle2 className="w-4 h-4 flex-shrink-0" /> : <AlertCircle className="w-4 h-4 flex-shrink-0" />}
+                      <span>{remarksMsg.text}</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Remarks Table */}
+                <div className="bg-card-custom border border-border-custom rounded-3xl overflow-hidden shadow-xs">
+                  <div className="p-4 border-b border-border-custom flex items-center justify-between">
+                    <div>
+                      <h4 className="text-xs font-black uppercase text-primary dark:text-white">
+                        {selectedClassRecord?.name} ({selectedSessionRecord?.name} - {selectedTermRecord?.name})
+                      </h4>
+                      <p className="text-[10px] text-muted-fg-custom font-medium mt-0.5">
+                        Keep remarks concise (one sentence) so they fit cleanly on printed and PDF report cards.
+                      </p>
+                    </div>
+                    <span className="text-xs font-extrabold text-muted-fg-custom">
+                      {students.length} Students
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-muted-custom/40 text-muted-fg-custom font-bold border-b border-border-custom">
+                          <th className="p-4 w-10 text-center">#</th>
+                          <th className="p-4 min-w-[180px]">Student</th>
+                          <th className="p-4 text-center w-24">Average</th>
+                          <th className="p-4 text-center w-28">Attendance</th>
+                          <th className="p-4 min-w-[340px]">Principal Remark</th>
+                          <th className="p-4 w-24 text-center">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border-custom">
+                        {students.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="p-8 text-center text-slate-400 font-bold">
+                              No students found in this class arm.
+                            </td>
+                          </tr>
+                        ) : (
+                          students.map((student, idx) => {
+                            const entry = principalRemarks[student.id] || {
+                              remark: '',
+                              autoRemark: '',
+                              isCustom: false,
+                              average: null,
+                              subjectCount: 0,
+                              attendancePercentage: null,
+                            };
+
+                            return (
+                              <tr key={student.id} className="hover:bg-muted-custom/20 transition-colors">
+                                <td className="p-4 text-center font-bold text-slate-400">{idx + 1}</td>
+                                <td className="p-4">
+                                  <div className="font-extrabold text-fg-custom">{student.fullName}</div>
+                                  <div className="text-[10px] font-mono text-muted-fg-custom">{student.id}</div>
+                                </td>
+                                <td className="p-4 text-center font-bold">
+                                  {entry.average !== null ? `${entry.average.toFixed(1)}%` : '—'}
+                                </td>
+                                <td className="p-4 text-center font-bold">
+                                  {entry.attendancePercentage !== null ? `${entry.attendancePercentage}%` : '—'}
+                                </td>
+                                <td className="p-4">
+                                  <input
+                                    type="text"
+                                    value={entry.remark}
+                                    onChange={(e) => {
+                                      const val = e.target.value.replace(/[\r\n]+/g, ' ');
+                                      setPrincipalRemarks((prev) => ({
+                                        ...prev,
+                                        [student.id]: {
+                                          ...entry,
+                                          remark: val,
+                                          isCustom: val.trim() !== entry.autoRemark.trim(),
+                                        },
+                                      }));
+                                    }}
+                                    placeholder={entry.autoRemark || 'Enter principal remark...'}
+                                    className="w-full px-3 py-2 rounded-xl bg-bg-custom border border-border-custom text-xs font-medium focus:outline-hidden focus:ring-1 focus:ring-secondary/40"
+                                  />
+                                </td>
+                                <td className="p-4 text-center">
+                                  {entry.isCustom && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setPrincipalRemarks((prev) => ({
+                                          ...prev,
+                                          [student.id]: {
+                                            ...entry,
+                                            remark: entry.autoRemark,
+                                            isCustom: false,
+                                          },
+                                        }));
+                                      }}
+                                      title="Reset to auto-generated remark"
+                                      className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-muted-custom hover:bg-border-custom text-[11px] font-bold text-muted-fg-custom transition-all cursor-pointer"
+                                    >
+                                      <RotateCcw className="w-3 h-3" />
+                                      <span>Reset</span>
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="p-4 border-t border-border-custom bg-muted-custom/20 flex flex-col sm:flex-row items-center justify-between gap-4">
+                    <div className="text-xs text-muted-fg-custom">
+                      Unedited rows automatically resolve from each student&apos;s marksheets and attendance ledger.
+                    </div>
+                    <button
+                      onClick={handleSaveRemarks}
+                      disabled={remarksSaving || students.length === 0}
+                      className="flex items-center space-x-2 px-6 py-2.5 rounded-2xl bg-secondary text-white hover:bg-amber-600 disabled:opacity-50 font-extrabold text-xs shadow-md transition-all cursor-pointer w-full sm:w-auto justify-center"
+                    >
+                      {remarksSaving ? (
+                        <>
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          <span>Saving Remarks...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Save className="w-3.5 h-3.5" />
+                          <span>Save All Principal Remarks</span>
                         </>
                       )}
                     </button>

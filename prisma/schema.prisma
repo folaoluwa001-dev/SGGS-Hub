@@ -53,6 +53,7 @@ model Student {
   payments           Payment[]
   tokens             Token[]
   attendances        Attendance[]
+  principalRemarks   PrincipalRemark[]
 
   @@index([classId])
   @@index([sessionId])
@@ -83,6 +84,7 @@ model Session {
   students    Student[]
   results     Result[]
   attendances Attendance[]
+  principalRemarks PrincipalRemark[]
 }
 
 model Term {
@@ -92,6 +94,7 @@ model Term {
   resumptionDate DateTime?
   results        Result[]
   attendances    Attendance[]
+  principalRemarks PrincipalRemark[]
 }
 
 model Result {
@@ -254,6 +257,25 @@ model Attendance {
   @@unique([studentId, termId, sessionId])
   @@index([studentId])
   @@index([classId])
+  @@index([sessionId])
+  @@index([termId])
+}
+
+model PrincipalRemark {
+  id        String   @id @default(uuid())
+  studentId String
+  student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  sessionId String
+  session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  termId    String
+  term      Term     @relation(fields: [termId], references: [id], onDelete: Cascade)
+  remark    String   @db.Text
+  isCustom  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([studentId, termId, sessionId])
+  @@index([studentId])
   @@index([sessionId])
   @@index([termId])
 }

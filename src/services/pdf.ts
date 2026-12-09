@@ -45,7 +45,8 @@ export function generateReportCardPDF(
   student: StudentInfo,
   results: ResultItem[],
   attendance: string = 'Not Recorded',
-  nextTermDate: string = 'To be announced'
+  nextTermDate: string = 'To be announced',
+  principalRemark?: string
 ): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     try {
@@ -211,6 +212,15 @@ export function generateReportCardPDF(
 
       // --- SIGNATURES & COMMENTS ---
       doc.fillColor('#0f172a').fontSize(9.5).font('Helvetica-Bold').text('PRINCIPAL COMMENTS AND REMARKS', 40, currentY);
+
+      if (principalRemark && principalRemark.trim()) {
+        const cleanRemark = principalRemark.replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+        doc.fillColor('#1e293b').fontSize(8.5).font('Helvetica-Oblique').text(cleanRemark, 40, currentY + 16, {
+          width: 515,
+          lineBreak: false,
+          ellipsis: true,
+        });
+      }
 
       // Dotted lines for manual Principal writing
       doc.moveTo(40, currentY + 28).lineTo(555, currentY + 28).strokeColor('#94a3b8').dash(3, { space: 3 }).stroke();

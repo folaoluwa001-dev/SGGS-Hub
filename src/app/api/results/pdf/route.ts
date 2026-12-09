@@ -3,7 +3,7 @@ import { db } from '@/lib/db';
 import { getSession } from '@/lib/auth';
 import { generateReportCardPDF } from '@/services/pdf';
 import { prepareReportCardResults } from '@/lib/grading';
-import { formatAttendanceSummary, resolveTermResumptionDate } from '@/lib/reportCard';
+import { formatAttendanceSummary, resolvePrincipalRemark, resolveTermResumptionDate } from '@/lib/reportCard';
 
 export const dynamic = 'force-dynamic';
 
@@ -223,12 +223,21 @@ export async function GET(request: Request) {
 
     const formattedResults = prepareReportCardResults(results);
 
+    const principalRemark = await resolvePrincipalRemark({
+      studentId: student.id,
+      termId: term.id,
+      sessionId: sessionRecord.id,
+      results,
+      attendance: attendanceRecord,
+    });
+
     // 6. Generate PDF buffer
     const pdfBuffer = await generateReportCardPDF(
       formattedStudent,
       formattedResults,
       attendanceString,
-      nextTermDate
+      nextTermDate,
+      principalRemark
     );
 
     // 6. Return PDF Stream

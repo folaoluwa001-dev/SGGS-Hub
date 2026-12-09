@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { prepareReportCardResults } from '@/lib/grading';
-import { formatAttendanceSummary, resolveTermResumptionDate } from '@/lib/reportCard';
+import { formatAttendanceSummary, resolvePrincipalRemark, resolveTermResumptionDate } from '@/lib/reportCard';
 
 export const dynamic = 'force-dynamic';
 
@@ -189,6 +189,16 @@ export async function POST(request: Request) {
       ? await resolveTermResumptionDate(activeTermRecord)
       : { resumptionDate: null, formatted: 'To be announced' };
     const normalizedResults = prepareReportCardResults(results);
+    const principalRemark =
+      targetTermId && targetSessionId
+        ? await resolvePrincipalRemark({
+            studentId: student.id,
+            termId: targetTermId,
+            sessionId: targetSessionId,
+            results,
+            attendance: attendanceRecord,
+          })
+        : '';
 
     return NextResponse.json({
       success: true,
@@ -208,6 +218,7 @@ export async function POST(request: Request) {
           }
         : null,
       session: activeSessionRecord,
+      principalRemark,
       attendance: formattedAttendance
         ? {
             daysPresent: formattedAttendance.daysPresent,

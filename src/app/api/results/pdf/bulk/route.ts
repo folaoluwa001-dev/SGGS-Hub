@@ -3,7 +3,7 @@ import { db } from '@/lib/db';
 import { getSession } from '@/lib/auth';
 import { generateReportCardPDF } from '@/services/pdf';
 import { prepareReportCardResults } from '@/lib/grading';
-import { formatAttendanceSummary, resolveTermResumptionDate } from '@/lib/reportCard';
+import { formatAttendanceSummary, resolvePrincipalRemark, resolveTermResumptionDate } from '@/lib/reportCard';
 import JSZip from 'jszip';
 
 export const dynamic = 'force-dynamic';
@@ -122,7 +122,9 @@ export async function GET(request: Request) {
       },
     });
     const attendanceMap = new Map<string, string>();
+    const attendanceObjMap = new Map<string, (typeof attendanceRecords)[number]>();
     attendanceRecords.forEach((a) => {
+      attendanceObjMap.set(a.studentId, a);
       const summary = formatAttendanceSummary(a);
       if (summary) {
         attendanceMap.set(a.studentId, summary.displayText);
@@ -164,13 +166,22 @@ export async function GET(request: Request) {
 
       const formattedResults = prepareReportCardResults(results);
 
+      const principalRemark = await resolvePrincipalRemark({
+        studentId: student.id,
+        termId,
+        sessionId,
+        results,
+        attendance: attendanceObjMap.get(student.id) || null,
+      });
+
       // Generate PDF buffer using recorded attendance or 'Not Recorded'
       const studentAttendanceStr = attendanceMap.get(student.id) ?? 'Not Recorded';
       const pdfBuffer = await generateReportCardPDF(
         formattedStudent,
         formattedResults,
         studentAttendanceStr,
-        nextTermDate
+        nextTermDate,
+        principalRemark
       );
       
       // Clean student name for filename
