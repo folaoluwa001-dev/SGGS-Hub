@@ -23,7 +23,7 @@ export interface SchoolConfig {
 
 export const schoolConfig: SchoolConfig = {
   schoolName: "SUCCESS GATE GROUP OF SCHOOLS",
-  schoolMotto: "Excellence in Character and Learning",
+  schoolMotto: "In God We Trust",
   schoolAddress1: "Primary School Address: Road 1, House 13, Olowu Estate, Akobo, Ibadan, Oyo State, Nigeria.",
   schoolAddress2: "College School Address: Highland Estate, Festac/Feesi Area, Ibadan, Oyo State, Nigeria",
   schoolPhone: "+234 805 526 5122, +234 813 833 7994, +234 805 915 6235, +234 903 466 6833",
