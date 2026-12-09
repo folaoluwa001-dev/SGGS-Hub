@@ -23,26 +23,77 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const classId = searchParams.get('classId')?.trim();
+    const classCategory = searchParams.get('classCategory')?.trim();
     const termId = searchParams.get('termId')?.trim();
     const sessionId = searchParams.get('sessionId')?.trim();
 
-    if (!classId || !termId || !sessionId) {
+    if ((!classId && !classCategory) || !termId || !sessionId) {
       return NextResponse.json(
-        { error: 'classId, termId, and sessionId are required' },
+        { error: 'classId (or classCategory), termId, and sessionId are required' },
         { status: 400 }
       );
     }
 
-    const students = await db.student.findMany({
-      where: { classId },
-      select: {
-        id: true,
-        admissionNumber: true,
-        fullName: true,
-        gender: true,
-      },
-      orderBy: { fullName: 'asc' },
-    });
+    let targetClassIds: string[] = [];
+    if (classId) {
+      targetClassIds = [classId];
+    } else if (classCategory) {
+      const allClasses = await db.class.findMany();
+      targetClassIds = allClasses
+        .filter((c) => c.name.trim().toUpperCase().startsWith(classCategory.toUpperCase()))
+        .map((c) => c.id);
+    }
+
+    if (targetClassIds.length === 0) {
+      return NextResponse.json([]);
+    }
+
+    // Include students currently in the class(es) as well as any student with
+    // attendance recorded in the class(es) for the selected session & term
+    const [directStudents, classAttendances] = await Promise.all([
+      db.student.findMany({
+        where: { classId: { in: targetClassIds } },
+        select: {
+          id: true,
+          admissionNumber: true,
+          fullName: true,
+          gender: true,
+        },
+        orderBy: { fullName: 'asc' },
+      }),
+      db.attendance.findMany({
+        where: {
+          classId: { in: targetClassIds },
+          termId,
+          sessionId,
+        },
+        select: { studentId: true },
+      }),
+    ]);
+
+    const studentMap = new Map(directStudents.map((s) => [s.id, s]));
+    const missingStudentIds = classAttendances
+      .map((a) => a.studentId)
+      .filter((id) => !studentMap.has(id));
+
+    if (missingStudentIds.length > 0) {
+      const extraStudents = await db.student.findMany({
+        where: { id: { in: missingStudentIds } },
+        select: {
+          id: true,
+          admissionNumber: true,
+          fullName: true,
+          gender: true,
+        },
+      });
+      for (const s of extraStudents) {
+        studentMap.set(s.id, s);
+      }
+    }
+
+    const students = Array.from(studentMap.values()).sort((a, b) =>
+      a.fullName.localeCompare(b.fullName)
+    );
 
     const studentIds = students.map((s) => s.id);
     if (studentIds.length === 0) {
