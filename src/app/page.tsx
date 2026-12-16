@@ -124,7 +124,7 @@ export default function Home() {
               <div className="grid grid-cols-3 gap-3 pt-6 border-t border-border-custom text-center lg:text-left">
                 <div>
                   <span className="block font-black text-xl sm:text-2xl text-primary dark:text-white">
-                    100%
+                    98.89%
                   </span>
                   <span className="text-[11px] text-muted-fg-custom font-semibold">
                     Exam Pass Rate
