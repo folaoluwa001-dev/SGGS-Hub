@@ -112,7 +112,7 @@ export default function About() {
             </div>
             <h3 className="font-extrabold text-lg text-primary dark:text-white mb-2">Foundation</h3>
             <p className="text-xs text-muted-fg-custom leading-relaxed">
-              Success Gate was established with a singular vision to bridge academic gaps in Alimosho, Lagos, starting with a handful of students and three classrooms.
+              Success Gate was established with a singular vision to bridge academic gaps in Akobo, Ibadan, starting with a handful of students and three classrooms.
             </p>
           </div>
 
