@@ -528,7 +528,7 @@ export default function AdmissionsPage() {
 
                     <div>
                       <label className="block text-xs font-bold text-fg-custom mb-1">
-                        Parent Phone Number (E.164 format) *
+                        Parent Phone Number (+234 format) *
                       </label>
                       <input
                         type="tel"
