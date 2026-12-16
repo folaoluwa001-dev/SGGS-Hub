@@ -204,8 +204,11 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
               &copy; {new Date().getFullYear()} {schoolConfig.schoolName}. All rights reserved.
             </div>
             <div>
-              <Link href="/login" className="text-slate-600 hover:text-slate-400 transition-colors text-[11px]">
-                Staff &amp; Admin Access
+              <Link
+                href="/login"
+                className="text-slate-500 hover:text-slate-300 transition-colors text-[11px] font-medium"
+              >
+                Staff &amp; Admin Portal
               </Link>
             </div>
           </div>
