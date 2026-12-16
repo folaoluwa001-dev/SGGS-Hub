@@ -421,7 +421,7 @@ export default function Home() {
                 </h3>
                 <div className="flex flex-wrap gap-1.5">
                   <span className="px-2.5 py-1 rounded-md bg-bg-custom border border-border-custom text-[11px] font-bold text-secondary">
-                    Basic 1 - 6
+                    Basic 1 - 5
                   </span>
                 </div>
                 <p className="text-xs text-muted-fg-custom leading-relaxed">
